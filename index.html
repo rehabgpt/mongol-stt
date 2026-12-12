@@ -10,24 +10,33 @@
   =====================================================================
   • Зөвхөн монгол хэл (mn-MN) таних. Өөр хэл сонгох, орчуулах, дуу
     хоолойгоор унших боломж САНААТАЙГААР байхгүй.
-  • Web Speech API (SpeechRecognition / webkitSpeechRecognition) ашиглана.
 
   ЧУХАЛ: Микрофон ашиглахын тулд хуудсыг HTTPS эсвэл http://localhost
   хаягаар нээх ёстой. file:// эсвэл энгийн http:// дээр хөтөч
   микрофоны зөвшөөрөл олгохгүй.
-    Жишээ нь:  python3 -m http.server 8000  →  http://localhost:8000
 
-  Хөтчийн ялгаа:
-  • Chrome (desktop/Android): яриаг Google-ийн сервер рүү илгээж танина,
-    тиймээс интернэт шаардлагатай. continuous=true байсан ч хэдэн секунд
-    чимээгүй болоход эсвэл ~60 секунд орчмын дараа onend дуудагдаж
-    зогсдог → бид автоматаар дахин эхлүүлнэ.
-  • Safari (macOS 14.1+/iOS 14.5+): webkitSpeechRecognition-тэй.
-    continuous горим бүрэн найдвартай биш — богино хугацааны дараа
-    зогсох, эсвэл ижил эцсийн (final) үр дүнг давтан ирүүлэх тохиолдол
-    бий → давхардлаас сэргийлж, дахин эхлүүлэх механизм ашиглана.
-    Мөн Safari-д "Siri ба Dictation" идэвхтэй байх шаардлагатай.
-  • Firefox: Web Speech API-ийн таних хэсгийг дэмждэггүй.
+  Хоёр горимтой (автоматаар сонгогдоно):
+
+  1) ХӨТЧИЙН ГОРИМ — Chrome (Android / компьютер)
+     Web Speech API (SpeechRecognition / webkitSpeechRecognition),
+     continuous = true, interimResults = true. Яриаг Google-ийн сервер
+     танина, үнэгүй, интернэт шаардлагатай. Chrome хэдэн секунд чимээгүй
+     болоход эсвэл ~60 секундын дараа onend дуудаж зогсдог → автоматаар
+     дахин эхлүүлнэ (хурдан хязгааргүй давталтаас хамгаалалттай).
+
+  2) GOOGLE CLOUD ГОРИМ — Safari / iPhone (iPhone дээрх Chrome ч мөн)
+     Apple-ийн яриа таних систем монгол хэлийг дэмждэггүй (iPhone дээр
+     "service-not-allowed" алдаа өгдөг). Тиймээс хуудас микрофоны дууг
+     өөрөө бичиж (Web Audio), 16 кГц LINEAR16 болгоод Google Cloud
+     Speech-to-Text (mn-MN) руу илгээнэ:
+       • ярьж байх үед ~1.2 секунд тутамд → түр зуурын (interim) текст
+       • ~0.8 секунд чимээгүй болоход → эцсийн (final) текст
+     Үүнд Google Cloud API түлхүүр шаардлагатай. Түлхүүр зөвхөн энэ
+     төхөөрөмжийн localStorage-д хадгалагдана, кодонд бичигдэхгүй.
+     Түлхүүрээ Google Console дээр "HTTP referrer" (энэ сайтын хаяг) болон
+     "Cloud Speech-to-Text API"-гаар хязгаарлахыг зөвлөж байна.
+     Анхааруулга: Google-ийн үйлчилгээ сар бүр тодорхой хэмжээгээр үнэгүй,
+     түүнээс хэтэрвэл төлбөртэй. Түр зуурын текстийн хүсэлтүүд ч тооцогдоно.
   =====================================================================
 -->
 <style>
@@ -247,6 +256,33 @@
     #micBtn { width: 116px; height: 116px; }
     #transcript { min-height: 200px; }
   }
+
+  /* ---------- Google API түлхүүрийн хэсэг (зөвхөн Safari/iPhone горимд) ---------- */
+  .keyrow { display: flex; gap: 10px; flex-wrap: wrap; }
+  #apiKey {
+    flex: 1 1 220px;
+    font: inherit;
+    font-size: 16px;            /* iPhone 16px-ээс бага үед автоматаар томруулдаг */
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+  }
+  #apiKey:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #saveKey {
+    flex: 0 0 auto;
+    padding: 11px 18px;
+    border-radius: 10px;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .note { font-size: .85rem; color: var(--muted); margin: 10px 0 0; line-height: 1.45; }
+  .mode { font-size: .8rem; color: var(--muted); text-align: center; margin: -6px 0 0; }
 </style>
 </head>
 <body>
@@ -269,6 +305,19 @@
       <span class="dot"></span><span id="statusText">Зогссон</span>
     </div>
     <p id="hint" class="hint"></p>
+    <p id="mode" class="mode"></p>
+  </section>
+
+  <!-- Google API түлхүүр — зөвхөн Safari/iPhone (Google Cloud горим) үед харагдана -->
+  <section class="card" id="keyCard" hidden>
+    <label class="title" for="apiKey">Google Speech-to-Text API түлхүүр</label>
+    <div class="keyrow">
+      <input id="apiKey" type="password" autocomplete="off" autocapitalize="off"
+             spellcheck="false" placeholder="AIza…">
+      <button id="saveKey" type="button">Хадгалах</button>
+    </div>
+    <p class="note">Энэ төхөөрөмж монгол яриаг өөрөө танихгүй тул Google-ийн үйлчилгээ ашиглана.
+      Түлхүүр зөвхөн энэ төхөөрөмжид хадгалагдана.</p>
   </section>
 
   <!-- Текст -->
@@ -298,69 +347,49 @@
   // Тогтмол утгууд
   // ------------------------------------------------------------------
   const LANG = 'mn-MN';             // Хэл ҮРГЭЛЖ монгол — солих боломжгүй
-  const MAX_RESTARTS = 6;           // Энэ хугацаанд хамгийн ихдээ хэдэн удаа дахин эхлүүлэх
-  const RESTART_WINDOW_MS = 10000;  // ...10 секундын цонхонд
-  const BASE_RESTART_DELAY = 250;   // Дахин эхлүүлэхийн өмнөх анхны хүлээлт (мс)
+  const MAX_RESTARTS = 6;           // Хөтчийн горим: 10 секундэд хамгийн ихдээ хэдэн удаа дахин эхлүүлэх
+  const RESTART_WINDOW_MS = 10000;
+  const BASE_RESTART_DELAY = 250;
+  const KEY_STORE = 'mnstt.googleKey';
+  const GOOGLE_URL = 'https://speech.googleapis.com/v1/speech:recognize';
 
   // ------------------------------------------------------------------
   // DOM элементүүд
   // ------------------------------------------------------------------
-  const micBtn      = document.getElementById('micBtn');
-  const micLabel    = document.getElementById('micLabel');
-  const statusEl    = document.getElementById('status');
-  const statusText  = document.getElementById('statusText');
-  const hintEl      = document.getElementById('hint');
-  const interimEl   = document.getElementById('interim');
-  const transcript  = document.getElementById('transcript');
-  const copyBtn     = document.getElementById('copyBtn');
-  const clearBtn    = document.getElementById('clearBtn');
-  const downloadBtn = document.getElementById('downloadBtn');
-  const toastEl     = document.getElementById('toast');
+  const $ = (id) => document.getElementById(id);
+  const micBtn = $('micBtn'), micLabel = $('micLabel');
+  const statusEl = $('status'), statusText = $('statusText'), hintEl = $('hint'), modeEl = $('mode');
+  const interimEl = $('interim'), transcript = $('transcript');
+  const keyCard = $('keyCard'), apiKeyInput = $('apiKey'), saveKeyBtn = $('saveKey');
+  const copyBtn = $('copyBtn'), clearBtn = $('clearBtn'), downloadBtn = $('downloadBtn');
+  const toastEl = $('toast');
 
   // ------------------------------------------------------------------
-  // Хөтөч таних (зөвхөн зан төлөвийн жижиг ялгаанд ашиглана)
+  // Хөтөч таних
+  // iOS дээрх бүх хөтөч (Chrome ч гэсэн) WebKit тул Safari-тай адил авирлана.
   // ------------------------------------------------------------------
   const ua = navigator.userAgent;
-  // Safari: "Safari" агуулсан боловч Chrome/Chromium/Edge/Android биш.
-  // iOS дээрх бүх хөтөч WebKit тул Safari-тай адил авирлана.
   const isIOS = /iPad|iPhone|iPod/.test(ua) ||
                 (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isSafari = isIOS || (/Safari/.test(ua) && !/Chrome|Chromium|CriOS|Edg|Android/.test(ua));
 
-  // ------------------------------------------------------------------
-  // Төлөв (state)
-  // ------------------------------------------------------------------
-  let recognition = null;
-  let wantListening = false;   // Хэрэглэгч "Эхлүүлэх" дарсан эсэх (санаатай идэвхтэй)
-  let isRunning = false;       // Таних үйлчилгээ одоо бодитоор ажиллаж байгаа эсэх
-  let restartTimes = [];       // Сүүлийн дахин эхлүүлэлтийн цагууд (хязгааргүй давталтаас сэргийлэх)
-  let restartTimer = null;
-  let fatalError = false;      // Дахин эхлүүлэх ёсгүй алдаа гарсан эсэх
-  let sessionFinalIdx = -1;    // Энэ сессэд хамгийн сүүлд хүлээн авсан эцсийн үр дүнгийн индекс
-                               // (Safari давхар final илгээх асуудлаас сэргийлнэ)
-  let gotResultThisSession = false;
-  let startWatchdog = null;    // start() дуудсаны дараа onstart ирэхгүй бол чимээгүй гацсан гэж үзнэ
-
-  // Хуудас өөр хуудасны дотор (iframe) нээгдсэн эсэх.
-  // Ихэнх iframe (урьдчилан харах цонх г.м.) микрофоныг хориглодог.
   let inFrame = false;
   try { inFrame = window.self !== window.top; } catch (_) { inFrame = true; }
+  const FRAME_HINT = 'Энэ хуудас өөр цонхны дотор нээгдсэн тул микрофон хориглогдсон байна. Хуудсыг тусад нь нээнэ үү.';
 
   // ------------------------------------------------------------------
-  // Туслах функцууд
+  // Нийтлэг туслах функцууд
   // ------------------------------------------------------------------
   function setStatus(text, state, hint) {
     statusText.textContent = text;
     statusEl.dataset.state = state;
     hintEl.textContent = hint || '';
   }
-
   function setButton(recording) {
     micBtn.classList.toggle('recording', recording);
     micBtn.setAttribute('aria-pressed', String(recording));
     micLabel.textContent = recording ? 'Зогсоох' : 'Эхлүүлэх';
   }
-
   let toastTimer = null;
   function toast(msg) {
     toastEl.textContent = msg;
@@ -368,283 +397,466 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
   }
-
-  // Эцсийн (final) текстийг textarea-ийн төгсгөлд нэмнэ.
-  // Хэрэглэгч гараар засвар хийсэн байсан ч хадгалагдана.
+  // Эцсийн текстийг textarea-ийн төгсгөлд нэмнэ (хэрэглэгчийн засвар хадгалагдана)
   function appendFinal(text) {
-    text = text.trim();
+    text = (text || '').trim();
     if (!text) return;
     const cur = transcript.value;
     const sep = cur && !/\s$/.test(cur) ? ' ' : '';
     transcript.value = cur + sep + text;
     transcript.scrollTop = transcript.scrollHeight;
   }
+  function getKey() { try { return localStorage.getItem(KEY_STORE) || ''; } catch (_) { return ''; } }
+  function storeKey(k) { try { localStorage.setItem(KEY_STORE, k); } catch (_) {} }
 
   // ------------------------------------------------------------------
-  // Дэмжлэг шалгах
+  // Дэмжлэг шалгах, горим сонгох
   // ------------------------------------------------------------------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-  if (!SR) {
-    // Firefox болон хуучин хөтчүүд энд орно
-    micBtn.disabled = true;
-    setStatus('Энэ хөтөч дээр дэмжигдэхгүй', 'error',
-      'Яриа таних боломжгүй байна. Google Chrome эсвэл Safari (macOS 14.1+ / iOS 14.5+) ашиглана уу.');
-    return;
-  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const canCloud = !!(AC && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.fetch);
 
   if (!window.isSecureContext) {
-    // HTTPS эсвэл localhost биш бол микрофоны хандалт хаагдана
     micBtn.disabled = true;
     setStatus('Аюулгүй холболт шаардлагатай', 'error',
       'Микрофон ашиглахын тулд хуудсыг HTTPS эсвэл http://localhost хаягаар нээнэ үү.');
     return;
   }
 
-  // Анхны зөвлөмж
-  if (inFrame) setStatus('Зогссон', 'warn',
-    'Энэ хуудас өөр цонхны дотор нээгдсэн байна. Микрофон ажиллахгүй байж магадгүй — файлыг http://localhost эсвэл HTTPS хаягаар тусад нь нээнэ үү.');
-  else setStatus('Зогссон', 'idle', isSafari
-    ? 'Safari: Системийн тохиргоонд "Siri" / "Dictation" идэвхтэй байх шаардлагатай. Safari-д тасралтгүй горим бүрэн биш тул завсарлага гарвал автоматаар үргэлжлүүлнэ.'
-    : 'Chrome: Яриа таних нь интернэт холболт шаарддаг.');
+  // Chrome → хөтчийн горим; Safari/iPhone эсвэл SpeechRecognition байхгүй → Google Cloud горим
+  let engine = (SR && !isSafari) ? 'browser' : 'cloud';
 
-  // Микрофоны зөвшөөрлийн төлөвийг (боломжтой бол) урьдчилан шалгах.
-  // Chrome дэмжинэ; Safari-ийн зарим хувилбар 'microphone' нэрийг дэмжихгүй тул алдааг үл тооно.
-  if (navigator.permissions && navigator.permissions.query) {
-    navigator.permissions.query({ name: 'microphone' }).then((p) => {
-      const apply = () => {
-        if (p.state === 'denied' && !wantListening) {
-          setStatus('Микрофоны зөвшөөрөл хэрэгтэй', 'warn',
-            'Хөтчийн хаягийн мөрөн дэх цоож/микрофоны тэмдэг дээр дарж зөвшөөрөл олгоно уу.');
-        }
-      };
-      apply();
-      p.onchange = apply;
-    }).catch(() => { /* дэмжихгүй — асуудалгүй */ });
+  if (engine === 'cloud' && !canCloud) {
+    micBtn.disabled = true;
+    setStatus('Энэ хөтөч дээр дэмжигдэхгүй', 'error',
+      'Google Chrome эсвэл Safari-ийн шинэ хувилбар ашиглана уу.');
+    return;
   }
 
-  // ------------------------------------------------------------------
-  // Таних объект үүсгэх
-  // Safari дээр нэг объектыг олон удаа start() хийхэд заримдаа гацдаг тул
-  // сесс бүрт шинээр үүсгэнэ (Chrome-д ч хор хөнөөлгүй).
-  // ------------------------------------------------------------------
-  function createRecognition() {
-    const r = new SR();
-    r.lang = LANG;              // Зөвхөн монгол
-    r.continuous = true;        // Тасралтгүй сонсох (Safari-д хэсэгчлэн дэмжигдэнэ)
-    r.interimResults = true;    // Ярьж байх үеийн түр зуурын үр дүн
-    r.maxAlternatives = 1;
+  function showMode() {
+    if (engine === 'browser') {
+      keyCard.hidden = true;
+      modeEl.textContent = 'Горим: Chrome-ийн яриа таних (үнэгүй)';
+    } else {
+      keyCard.hidden = false;
+      modeEl.textContent = 'Горим: Google Cloud Speech-to-Text';
+      apiKeyInput.value = getKey();
+    }
+  }
 
-    r.onstart = () => {
-      clearTimeout(startWatchdog);
-      isRunning = true;
-      sessionFinalIdx = -1;
-      gotResultThisSession = false;
-      setStatus('Сонсож байна', 'listening', 'Монголоор ярина уу. Түр завсарлахад текст баталгаажна.');
-    };
+  // Chrome монгол хэл танихгүй гэвэл Google Cloud горим руу шилжинэ
+  function switchToCloud(reason) {
+    if (!canCloud) return false;
+    engine = 'cloud';
+    showMode();
+    setStatus('Google Cloud горим руу шилжлээ', 'warn',
+      reason + (getKey() ? ' "Эхлүүлэх" дарж дахин оролдоно уу.' : ' Доор Google API түлхүүрээ оруулна уу.'));
+    return true;
+  }
 
-    r.onresult = (event) => {
-      gotResultThisSession = true;
-      let interim = '';
-      let finalChunk = '';
+  showMode();
+  if (inFrame) setStatus('Зогссон', 'warn', FRAME_HINT);
+  else if (engine === 'cloud' && !getKey())
+    setStatus('API түлхүүр хэрэгтэй', 'warn',
+      'Энэ төхөөрөмж (iPhone/Safari) монгол яриаг өөрөө танихгүй. Доор Google API түлхүүрээ оруулж хадгална уу.');
+  else setStatus('Зогссон', 'idle', engine === 'browser'
+      ? 'Яриа таних нь интернэт холболт шаарддаг.'
+      : 'Эхлүүлэх дараад монголоор ярина уу.');
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        const txt = res[0] ? res[0].transcript : '';
-        if (res.isFinal) {
-          // Safari заримдаа нэг индексийн final-ийг дахин илгээдэг —
-          // аль хэдийн хүлээн авсан индексийг алгасна.
-          if (i > sessionFinalIdx) {
-            finalChunk += txt + ' ';
-            sessionFinalIdx = i;
-          }
-        } else {
-          interim += txt;
+  saveKeyBtn.addEventListener('click', () => {
+    const k = apiKeyInput.value.trim();
+    storeKey(k);
+    toast(k ? 'Түлхүүр хадгалагдлаа' : 'Түлхүүр устгагдлаа');
+    if (k && statusEl.dataset.state !== 'listening') setStatus('Зогссон', 'idle', 'Эхлүүлэх дараад монголоор ярина уу.');
+  });
+
+  // ==================================================================
+  // 1) ХӨТЧИЙН ГОРИМ (Chrome) — Web Speech API
+  // ==================================================================
+  const browserEngine = (() => {
+    let recognition = null;
+    let want = false, running = false, fatal = false;
+    let restartTimes = [], restartTimer = null, watchdog = null;
+    let finalIdx = -1, gotResult = false;
+
+    function create() {
+      const r = new SR();
+      r.lang = LANG;
+      r.continuous = true;
+      r.interimResults = true;
+      r.maxAlternatives = 1;
+
+      r.onstart = () => {
+        clearTimeout(watchdog);
+        running = true; finalIdx = -1; gotResult = false;
+        setStatus('Сонсож байна', 'listening', 'Монголоор ярина уу. Түр завсарлахад текст баталгаажна.');
+      };
+
+      r.onresult = (e) => {
+        gotResult = true;
+        let interim = '', fin = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const res = e.results[i], t = res[0] ? res[0].transcript : '';
+          if (res.isFinal) {
+            if (i > finalIdx) { fin += t + ' '; finalIdx = i; } // давхардлаас сэргийлнэ
+          } else interim += t;
         }
-      }
+        if (fin) appendFinal(fin);
+        interimEl.textContent = interim.trim();
+      };
 
-      if (finalChunk) appendFinal(finalChunk);
-      interimEl.textContent = interim.trim();
-    };
-
-    r.onerror = (event) => {
-      clearTimeout(startWatchdog);
-      switch (event.error) {
-        case 'service-not-allowed':
-          // Safari (ялангуяа iPhone) энэ алдааг Siri/Dictation унтраалттай үед
-          // ЭСВЭЛ хүссэн хэл (mn-MN)-ийг Apple дэмжихгүй үед гаргадаг.
-          if (isSafari) {
-            fatalError = true;
-            setStatus('Энэ төхөөрөмж монгол яриа танихгүй байна', 'error',
-              'Apple-ийн яриа таних систем монгол хэлийг дэмждэггүй байх магадлалтай. Android утас эсвэл компьютерийн Chrome хөтөч дээр нээнэ үү.');
+      r.onerror = (e) => {
+        clearTimeout(watchdog);
+        switch (e.error) {
+          case 'not-allowed':
+          case 'service-not-allowed':
+            fatal = true;
+            setStatus('Микрофоны зөвшөөрөл хэрэгтэй', 'error', inFrame ? FRAME_HINT
+              : 'Хаягийн мөрөн дэх цоож тэмдэг дээр дарж микрофоныг зөвшөөрөөд дахин оролдоно уу.');
             break;
-          }
-          // Chrome дээр бол зөвшөөрлийн асуудал — доорх 'not-allowed'-тай адил
-          // fallthrough
-        case 'not-allowed':
-          // Хэрэглэгч микрофоныг хориглосон
-          fatalError = true;
-          setStatus('Микрофоны зөвшөөрөл хэрэгтэй', 'error', inFrame
-            ? 'Энэ хуудас өөр цонхны дотор нээгдсэн тул микрофон хориглогдсон байна. Файлыг http://localhost эсвэл HTTPS хаягаар тусад нь нээнэ үү.'
-            : isSafari
-            ? 'Safari: Тохиргоо → Вэбсайтууд → Микрофон хэсгээс зөвшөөрч, "Siri ба Dictation"-г идэвхжүүлнэ үү.'
-            : 'Хаягийн мөрөн дэх цоож тэмдэг дээр дарж микрофоныг зөвшөөрөөд дахин оролдоно уу.');
-          break;
-        case 'audio-capture':
-          fatalError = true;
-          setStatus('Микрофон олдсонгүй', 'error',
-            'Микрофон холбогдсон эсэх, өөр програм ашиглаж байгаа эсэхийг шалгана уу.');
-          break;
-        case 'language-not-supported':
-          fatalError = true;
-          setStatus('Монгол хэл дэмжигдэхгүй байна', 'error',
-            'Энэ хөтөч/төхөөрөмж mn-MN хэлийг танихгүй байна. Chrome ашиглаж үзнэ үү.');
-          break;
-        case 'network':
-          // Chrome интернэтгүй үед. Дахин оролдох боломжтой.
-          setStatus('Сүлжээний алдаа', 'warn',
-            'Интернэт холболтоо шалгана уу. Автоматаар дахин оролдож байна…');
-          break;
-        case 'no-speech':
-          // Chrome чимээгүй үед гаргадаг — хэвийн, onend дээр дахин эхэлнэ
-          break;
-        case 'aborted':
-          // stop()/abort() дуудсан эсвэл Safari өөрөө таслав — onend шийднэ
-          break;
-        default:
-          setStatus('Алдаа гарлаа', 'warn', 'Алдааны код: ' + event.error);
+          case 'audio-capture':
+            fatal = true;
+            setStatus('Микрофон олдсонгүй', 'error', 'Микрофон холбогдсон эсэхийг шалгана уу.');
+            break;
+          case 'language-not-supported':
+            fatal = true;
+            stopNow();
+            switchToCloud('Энэ хөтөч монгол хэлийг танихгүй байна.');
+            return;
+          case 'network':
+            setStatus('Сүлжээний алдаа', 'warn', 'Интернэт холболтоо шалгана уу. Дахин оролдож байна…');
+            break;
+          case 'no-speech':
+          case 'aborted':
+            break; // хэвийн — onend шийднэ
+          default:
+            setStatus('Алдаа гарлаа', 'warn', 'Алдааны код: ' + e.error);
+        }
+        if (fatal) stopNow();
+      };
+
+      r.onend = () => {
+        running = false;
+        interimEl.textContent = '';
+        if (!want || fatal) { finish(); return; }
+        scheduleRestart(); // Chrome-ийн хугацааны хязгаараар гэнэт зогссон
+      };
+      return r;
+    }
+
+    function scheduleRestart() {
+      const now = Date.now();
+      restartTimes = gotResult ? [] : restartTimes.filter((t) => now - t < RESTART_WINDOW_MS);
+      if (restartTimes.length >= MAX_RESTARTS) {
+        fatal = true;
+        stopNow();
+        setStatus('Тасралтгүй сонсох боломжгүй байна', 'error',
+          'Таних үйлчилгээ дахин дахин зогсож байна. Микрофон, интернэтээ шалгаад дахин оролдоно уу.');
+        return;
       }
-      // Засагдахгүй алдаа гарвал товчийг шууд анхны байдалд нь буцаана —
-      // Safari алдааны дараа onend-ийг заримдаа дууддаггүй.
-      if (fatalError) {
-        wantListening = false;
-        clearTimeout(restartTimer);
-        try { r.abort(); } catch (_) {}
+      restartTimes.push(now);
+      const delay = BASE_RESTART_DELAY * Math.pow(1.6, restartTimes.length - 1);
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => { if (want && !running) launch(); }, delay);
+    }
+
+    function launch() {
+      try {
+        recognition = create();
+        recognition.start();
+        // Хамгаалалттай цонхонд start() чимээгүй гацаж болно → 5 секундэд мэдэгдэнэ
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => {
+          if (running || !want) return;
+          fatal = true;
+          stopNow();
+          setStatus('Микрофон нээгдсэнгүй', 'error', inFrame ? FRAME_HINT
+            : 'Хөтөч микрофоныг нээсэнгүй. Зөвшөөрөл, микрофоноо шалгана уу.');
+        }, 5000);
+      } catch (err) {
+        if (err && err.name === 'InvalidStateError') return;
+        scheduleRestart();
+      }
+    }
+
+    // Засагдахгүй алдааны үед шууд зогсоож товчийг буцаана
+    function stopNow() {
+      want = false;
+      clearTimeout(restartTimer); clearTimeout(watchdog);
+      try { recognition && recognition.abort(); } catch (_) {}
+      setButton(false);
+      interimEl.textContent = '';
+    }
+
+    function finish() {
+      setButton(false);
+      interimEl.textContent = '';
+      if (!fatal && statusEl.dataset.state !== 'error' && statusEl.dataset.state !== 'warn')
+        setStatus('Зогссон', 'idle', '');
+    }
+
+    return {
+      get active() { return want; },
+      start() {
+        want = true; fatal = false; restartTimes = [];
+        setButton(true);
+        setStatus('Эхэлж байна…', 'ok', 'Микрофоны зөвшөөрөл асуувал "Зөвшөөрөх" дарна уу.');
+        launch();
+      },
+      stop() {
+        want = false;
+        clearTimeout(restartTimer); clearTimeout(watchdog);
+        try { recognition && recognition.stop(); } catch (_) {} // stop() үлдсэн эцсийн үр дүнг буцаана
         setButton(false);
         interimEl.textContent = '';
-      }
+        setStatus('Зогссон', 'idle', '');
+      },
     };
+  })();
 
-    r.onend = () => {
-      isRunning = false;
+  // ==================================================================
+  // 2) GOOGLE CLOUD ГОРИМ (Safari / iPhone)
+  //    Микрофон → Web Audio → 16 кГц PCM → чимээгүй байдлаар өгүүлбэр тасдах
+  //    → Google Speech-to-Text (mn-MN)
+  // ==================================================================
+  const cloudEngine = (() => {
+    const RATE = 16000;            // Google-д илгээх давтамж
+    const SILENCE_END_MS = 800;    // Ийм удаан чимээгүй бол өгүүлбэр дууссан гэж үзнэ
+    const MAX_UTT_MS = 15000;      // Нэг хэсгийн дээд урт (хүсэлт жижиг байлгах)
+    const INTERIM_EVERY_MS = 1200; // Ярьж байх үеийн түр зуурын текстийн давтамж
+    const PREROLL_MS = 300;        // Яриа эхлэхээс өмнөх хэсгийг хадгална (эхний үг тасрахгүй)
+    const MIN_SPEECH_MS = 250;     // Үүнээс богино чимээг (товшилт г.м.) үл тооно
+
+    let ctx = null, stream = null, src = null, proc = null;
+    let want = false, fatal = false;
+    let noise = 0.004;             // Орчны чимээний түвшин (автоматаар тохируулна)
+    let preroll = [], prerollMs = 0;
+    let inUtt = false, utt = [], uttMs = 0, speechMs = 0, silenceMs = 0, uttId = 0;
+    let interimBusy = false, lastInterim = 0, pending = 0;
+    let chain = Promise.resolve(); // Эцсийн текстүүдийг дарааллаар нь нэмэх
+
+    // Float32 (жишээ нь 48 кГц) → Int16 (16 кГц), энгийн дундажлах аргаар
+    function downsample(input, inRate) {
+      const ratio = inRate / RATE;
+      const outLen = Math.floor(input.length / ratio);
+      const out = new Int16Array(outLen);
+      let pos = 0;
+      for (let i = 0; i < outLen; i++) {
+        const next = Math.floor((i + 1) * ratio);
+        let sum = 0, n = 0;
+        for (; pos < next && pos < input.length; pos++) { sum += input[pos]; n++; }
+        const v = Math.max(-1, Math.min(1, n ? sum / n : 0));
+        out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+      }
+      return out;
+    }
+
+    function concat(chunks) {
+      let len = 0;
+      for (const c of chunks) len += c.length;
+      const out = new Int16Array(len);
+      let o = 0;
+      for (const c of chunks) { out.set(c, o); o += c.length; }
+      return out;
+    }
+
+    function toBase64(int16) {
+      const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    }
+
+    // Google Speech-to-Text руу илгээж текст авах
+    async function recognize(int16) {
+      const key = getKey();
+      const res = await fetch(GOOGLE_URL + '?key=' + encodeURIComponent(key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: { encoding: 'LINEAR16', sampleRateHertz: RATE, languageCode: LANG, maxAlternatives: 1 },
+          audio: { content: toBase64(int16) },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error((data.error && data.error.message) || ('HTTP ' + res.status));
+        err.status = res.status;
+        throw err;
+      }
+      return (data.results || [])
+        .map((r) => (r.alternatives && r.alternatives[0] ? r.alternatives[0].transcript : ''))
+        .join(' ').trim();
+    }
+
+    function handleError(err) {
+      const msg = String(err && err.message || '');
+      if (err && err.status) {
+        let title = 'Google-ийн алдаа', hint = msg;
+        if (err.status === 400 && /key/i.test(msg)) {
+          title = 'API түлхүүр буруу байна';
+          hint = 'Түлхүүрээ шалгаад дахин хадгална уу.';
+        } else if (err.status === 403) {
+          title = 'Google хандах эрх өгсөнгүй';
+          hint = 'Google Cloud дээр "Cloud Speech-to-Text API" идэвхтэй, төлбөрийн бүртгэл (billing) холбогдсон, түлхүүрийн хязгаарлалтад энэ сайт орсон эсэхийг шалгана уу. (' + msg + ')';
+        } else if (err.status === 429) {
+          title = 'Хүсэлтийн хязгаар хэтэрлээ';
+          hint = 'Түр хүлээгээд дахин оролдоно уу.';
+        }
+        fatal = true;
+        setStatus(title, 'error', hint);
+        stopNow();
+      } else {
+        // Сүлжээний түр алдаа — үргэлжлүүлэн сонсоно
+        if (want) setStatus('Сүлжээний алдаа', 'warn', 'Интернэт холболтоо шалгана уу. Сонссоор байна…');
+      }
+    }
+
+    function sendInterim() {
+      if (interimBusy || Date.now() - lastInterim < INTERIM_EVERY_MS || speechMs < MIN_SPEECH_MS) return;
+      interimBusy = true;
+      lastInterim = Date.now();
+      const id = uttId;
+      recognize(concat(utt))
+        .then((t) => { if (id === uttId && inUtt && t) interimEl.textContent = t; })
+        .catch((e) => { if (e && e.status) handleError(e); })
+        .finally(() => { interimBusy = false; });
+    }
+
+    // Өгүүлбэр дуусахад эцсийн текст авах
+    function finalize() {
+      const audio = concat(utt), enough = speechMs >= MIN_SPEECH_MS;
+      inUtt = false; utt = []; uttMs = 0; speechMs = 0; silenceMs = 0;
+      uttId++;                     // Хуучин interim хариуг хаяна
+      preroll = []; prerollMs = 0;
+      if (!enough) { interimEl.textContent = ''; return; }
+      pending++;
+      const p = recognize(audio);  // Хүсэлтийг шууд илгээнэ, харин нэмэхдээ дарааллыг хадгална
+      chain = chain.then(() => p).then((t) => {
+        appendFinal(t);
+      }).catch(handleError).finally(() => {
+        pending--;
+        if (!inUtt) interimEl.textContent = '';
+        if (!want && pending === 0 && !fatal) setStatus('Зогссон', 'idle', '');
+      });
+    }
+
+    function onAudio(e) {
+      if (!want) return;
+      const input = e.inputBuffer.getChannelData(0);
+      const frameMs = input.length / ctx.sampleRate * 1000;
+      let sum = 0;
+      for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+      const rms = Math.sqrt(sum / input.length);
+      const pcm = downsample(input, ctx.sampleRate);
+      const loud = rms > Math.max(0.01, noise * 3);
+      if (!loud) noise = noise * 0.95 + rms * 0.05; // чимээгүй үед орчны түвшинг шинэчилнэ
+
+      if (!inUtt) {
+        preroll.push(pcm); prerollMs += frameMs;
+        while (prerollMs > PREROLL_MS && preroll.length > 1) {
+          prerollMs -= preroll[0].length / RATE * 1000;
+          preroll.shift();
+        }
+        if (loud) {
+          inUtt = true;
+          utt = preroll; uttMs = prerollMs; speechMs = frameMs; silenceMs = 0;
+          preroll = []; prerollMs = 0;
+          lastInterim = Date.now() - INTERIM_EVERY_MS / 2;
+        }
+        return;
+      }
+
+      utt.push(pcm); uttMs += frameMs;
+      if (loud) { speechMs += frameMs; silenceMs = 0; } else silenceMs += frameMs;
+
+      if (silenceMs >= SILENCE_END_MS || uttMs >= MAX_UTT_MS) finalize();
+      else sendInterim();
+    }
+
+    function release() {
+      try { proc && proc.disconnect(); } catch (_) {}
+      try { src && src.disconnect(); } catch (_) {}
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
+      ctx = stream = src = proc = null;
+    }
+
+    function stopNow() {
+      want = false;
+      inUtt = false; utt = []; uttId++;
+      release();
+      setButton(false);
       interimEl.textContent = '';
+    }
 
-      // Санаатай зогсоосон эсвэл засагдахгүй алдаа гарсан бол дахин эхлүүлэхгүй
-      if (!wantListening || fatalError) {
-        stopUI();
-        return;
-      }
-
-      // Гэнэт зогссон (Chrome-ийн хугацааны хязгаар, Safari-ийн continuous дутагдал г.м.)
-      // → автоматаар дахин эхлүүлнэ, гэхдээ хурдан хязгааргүй давталтаас сэргийлнэ.
-      scheduleRestart();
+    return {
+      get active() { return want; },
+      // АНХААР: iPhone дээр AudioContext-ийг товч дарсан үед шууд (await-аас өмнө) үүсгэх ёстой
+      async start() {
+        if (!getKey()) {
+          setStatus('API түлхүүр хэрэгтэй', 'warn', 'Доор Google API түлхүүрээ оруулж "Хадгалах" дарна уу.');
+          keyCard.hidden = false;
+          apiKeyInput.focus();
+          return;
+        }
+        want = true; fatal = false;
+        setButton(true);
+        setStatus('Эхэлж байна…', 'ok', 'Микрофоны зөвшөөрөл асуувал "Allow / Зөвшөөрөх" дарна уу.');
+        try {
+          ctx = new AC();
+          ctx.resume && ctx.resume();
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+          if (!want) { release(); return; }
+          if (ctx.state === 'suspended') await ctx.resume();
+          src = ctx.createMediaStreamSource(stream);
+          // ScriptProcessor нь хуучирсан ч Safari/iOS дээр хамгийн найдвартай ажилладаг
+          proc = ctx.createScriptProcessor(2048, 1, 1);
+          proc.onaudioprocess = onAudio;
+          src.connect(proc);
+          proc.connect(ctx.destination); // гаралт нь чимээгүй (0), зөвхөн боловсруулалт ажиллуулахын тулд
+          noise = 0.004; preroll = []; prerollMs = 0; inUtt = false;
+          setStatus('Сонсож байна', 'listening', 'Монголоор ярина уу. Түр завсарлахад текст баталгаажна.');
+        } catch (err) {
+          fatal = true;
+          stopNow();
+          const n = err && err.name;
+          if (n === 'NotAllowedError' || n === 'SecurityError')
+            setStatus('Микрофоны зөвшөөрөл хэрэгтэй', 'error', inFrame ? FRAME_HINT : (isIOS
+              ? 'Тохиргоо → Apps → Safari → Microphone хэсгээс "Allow" болгоод хуудсаа дахин ачаална уу.'
+              : 'Хаягийн мөрөн дэх цоож тэмдэг дээр дарж микрофоныг зөвшөөрнө үү.'));
+          else if (n === 'NotFoundError' || n === 'NotReadableError')
+            setStatus('Микрофон олдсонгүй', 'error', 'Микрофоныг өөр програм ашиглаж байгаа эсэхийг шалгана уу.');
+          else setStatus('Микрофон нээгдсэнгүй', 'error', String(err && err.message || err));
+        }
+      },
+      stop() {
+        if (inUtt) finalize();     // Ярьж байсан хэсгийг алдахгүй
+        want = false;
+        release();
+        setButton(false);
+        if (pending > 0) setStatus('Боловсруулж байна…', 'ok', '');
+        else { interimEl.textContent = ''; setStatus('Зогссон', 'idle', ''); }
+      },
     };
-
-    return r;
-  }
-
-  // ------------------------------------------------------------------
-  // Дахин эхлүүлэх (давталтаас хамгаалалттай)
-  // ------------------------------------------------------------------
-  function scheduleRestart() {
-    const now = Date.now();
-    restartTimes = restartTimes.filter((t) => now - t < RESTART_WINDOW_MS);
-
-    // Үр дүн авсан сесс бол "эрүүл" гэж үзээд тоолуурыг цэвэрлэнэ
-    if (gotResultThisSession) restartTimes = [];
-
-    if (restartTimes.length >= MAX_RESTARTS) {
-      // Хэт олон удаа дараалан зогссон — ихэвчлэн зөвшөөрөл/дэмжлэгийн асуудал
-      wantListening = false;
-      stopUI();
-      setStatus('Тасралтгүй сонсох боломжгүй байна', 'error', isSafari
-        ? 'Safari энэ төхөөрөмж дээр тасралтгүй танилтыг бүрэн дэмжихгүй байж магадгүй. Товчийг дахин дарж үргэлжлүүлнэ үү.'
-        : 'Таних үйлчилгээ дахин дахин зогсож байна. Микрофон, интернэтээ шалгаад дахин оролдоно уу.');
-      return;
-    }
-
-    restartTimes.push(now);
-    // Дахин эхлүүлэх бүрт хүлээлтийг бага зэрэг уртасгана (backoff)
-    const delay = BASE_RESTART_DELAY * Math.pow(1.6, restartTimes.length - 1);
-    clearTimeout(restartTimer);
-    restartTimer = setTimeout(() => {
-      if (wantListening && !isRunning) startRecognition();
-    }, delay);
-  }
-
-  function startRecognition() {
-    try {
-      recognition = createRecognition();
-      recognition.start();
-      // Хамгаалалттай цонх (iframe) дотор start() ямар ч алдаа, үйл явдалгүйгээр
-      // чимээгүй гацах тохиолдол бий — 5 секундэд onstart ирэхгүй бол мэдэгдэнэ.
-      clearTimeout(startWatchdog);
-      startWatchdog = setTimeout(() => {
-        if (isRunning || !wantListening) return;
-        fatalError = true;
-        wantListening = false;
-        try { recognition.abort(); } catch (_) {}
-        setButton(false);
-        setStatus('Микрофон нээгдсэнгүй', 'error', inFrame
-          ? 'Энэ хуудас өөр цонхны дотор нээгдсэн тул микрофон хориглогдсон байна. Файлыг http://localhost эсвэл HTTPS хаягаар тусад нь нээнэ үү.'
-          : 'Хөтөч микрофоныг нээсэнгүй. Зөвшөөрөл, микрофоны холболтоо шалгаад дахин оролдоно уу.');
-      }, 5000);
-    } catch (err) {
-      // "InvalidStateError" — аль хэдийн ажиллаж байна.
-      if (err && err.name === 'InvalidStateError') return;
-      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
-        fatalError = true;
-        wantListening = false;
-        setButton(false);
-        setStatus('Микрофоны зөвшөөрөл хэрэгтэй', 'error', inFrame
-          ? 'Энэ хуудас өөр цонхны дотор нээгдсэн тул микрофон хориглогдсон байна. Файлыг http://localhost эсвэл HTTPS хаягаар тусад нь нээнэ үү.'
-          : 'Хаягийн мөрөн дэх цоож тэмдэг дээр дарж микрофоныг зөвшөөрнө үү.');
-        return;
-      }
-      scheduleRestart();
-    }
-  }
+  })();
 
   // ------------------------------------------------------------------
   // Эхлүүлэх / Зогсоох
   // ------------------------------------------------------------------
-  function start() {
-    wantListening = true;
-    fatalError = false;
-    restartTimes = [];
-    setButton(true);
-    setStatus('Эхэлж байна…', 'ok', 'Микрофоны зөвшөөрөл асуувал "Зөвшөөрөх" дарна уу.');
-    startRecognition();
-  }
-
-  function stop() {
-    wantListening = false;
-    clearTimeout(restartTimer);
-    clearTimeout(startWatchdog);
-    if (recognition) {
-      try {
-        // stop() нь хүлээгдэж буй эцсийн үр дүнг буцаана (abort()-оос ялгаатай)
-        recognition.stop();
-      } catch (_) { /* үл тооно */ }
-    }
-    stopUI();
-  }
-
-  function stopUI() {
-    setButton(false);
-    interimEl.textContent = '';
-    if (!fatalError && statusEl.dataset.state !== 'error') {
-      setStatus('Зогссон', 'idle', '');
-    }
-  }
+  const current = () => (engine === 'browser' ? browserEngine : cloudEngine);
 
   micBtn.addEventListener('click', () => {
-    if (wantListening) stop(); else start();
+    const eng = current();
+    if (eng.active) eng.stop(); else eng.start();
   });
 
-  // Таб нуугдахад Safari/iOS микрофоныг тасалдаг — цэвэрхэн зогсооно
+  // Таб нуугдахад iPhone микрофоныг тасалдаг — цэвэрхэн зогсооно
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && wantListening && isIOS) stop();
+    if (document.hidden && isIOS && current().active) current().stop();
   });
 
   // ------------------------------------------------------------------
@@ -657,7 +869,6 @@
       await navigator.clipboard.writeText(text);
       toast('Хуулагдлаа');
     } catch (_) {
-      // Хуучин хөтчийн нөөц арга
       transcript.select();
       const ok = document.execCommand && document.execCommand('copy');
       window.getSelection().removeAllRanges();
@@ -667,7 +878,6 @@
 
   clearBtn.addEventListener('click', () => {
     if (!transcript.value && !interimEl.textContent) return;
-    // confirm() зарим цонхонд хориглогдож шууд false буцаадаг тул тэр үед асуулгүй цэвэрлэнэ
     let ok = true;
     if (!inFrame) { try { ok = confirm('Бүх текстийг устгах уу?'); } catch (_) {} }
     if (!ok) return;
@@ -681,16 +891,12 @@
     if (!text.trim()) { toast('Татах текст алга'); return; }
     // UTF-8 BOM нэмснээр Windows Notepad кирилл үсгийг зөв харуулна
     const blob = new Blob(['﻿' + text], { type: 'text/plain;charset=utf-8' });
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
+    const d = new Date(), pad = (n) => String(n).padStart(2, '0');
     const name = `mongol-bichver-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.txt`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 })();
