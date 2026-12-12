@@ -470,9 +470,19 @@
     r.onerror = (event) => {
       clearTimeout(startWatchdog);
       switch (event.error) {
-        case 'not-allowed':
         case 'service-not-allowed':
-          // Хэрэглэгч микрофоныг хориглосон, эсвэл Safari-д Siri/Dictation унтраалттай
+          // Safari (ялангуяа iPhone) энэ алдааг Siri/Dictation унтраалттай үед
+          // ЭСВЭЛ хүссэн хэл (mn-MN)-ийг Apple дэмжихгүй үед гаргадаг.
+          if (isSafari) {
+            fatalError = true;
+            setStatus('Энэ төхөөрөмж монгол яриа танихгүй байна', 'error',
+              'Apple-ийн яриа таних систем монгол хэлийг дэмждэггүй байх магадлалтай. Android утас эсвэл компьютерийн Chrome хөтөч дээр нээнэ үү.');
+            break;
+          }
+          // Chrome дээр бол зөвшөөрлийн асуудал — доорх 'not-allowed'-тай адил
+          // fallthrough
+        case 'not-allowed':
+          // Хэрэглэгч микрофоныг хориглосон
           fatalError = true;
           setStatus('Микрофоны зөвшөөрөл хэрэгтэй', 'error', inFrame
             ? 'Энэ хуудас өөр цонхны дотор нээгдсэн тул микрофон хориглогдсон байна. Файлыг http://localhost эсвэл HTTPS хаягаар тусад нь нээнэ үү.'
@@ -503,6 +513,15 @@
           break;
         default:
           setStatus('Алдаа гарлаа', 'warn', 'Алдааны код: ' + event.error);
+      }
+      // Засагдахгүй алдаа гарвал товчийг шууд анхны байдалд нь буцаана —
+      // Safari алдааны дараа onend-ийг заримдаа дууддаггүй.
+      if (fatalError) {
+        wantListening = false;
+        clearTimeout(restartTimer);
+        try { r.abort(); } catch (_) {}
+        setButton(false);
+        interimEl.textContent = '';
       }
     };
 
